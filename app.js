@@ -1189,7 +1189,10 @@ function render(){
       const ringDeg=Math.round(prog*3.6);
       const ringStyle=isDone?'':'background:conic-gradient(var(--purple) '+ringDeg+'deg,var(--bg-track) 0)';
       const ringInner=isDone?'✓':Math.round(prog);
-      return '<div class="task-card'+(isDone?' is-done':'')+(isOverdue?' overdue':'')+'"><div class="tc-stripe" style="background:'+priColor+'"></div><button class="tc-del" aria-label="Delete task" title="Delete task" onclick="deleteCard(event,\''+t.id+'\')">&#215;</button><div class="task-card-row"><div class="tc-body" onclick="showTaskDetail(\''+t.id+'\')"><div class="tc-title'+(isDone?' done':'')+'">'+cardTitle+'</div><div class="tc-meta">'+meta+'</div>'+stepRow+'</div><div class="tc-check'+(isDone?' checked':'')+'" role="button" aria-label="'+(isDone?'Mark task not done':'Mark task done')+'" aria-pressed="'+(isDone?'true':'false')+'" style="'+ringStyle+'" onclick="toggleDone(\''+t.id+'\',event)"><span class="tc-check-inner">'+ringInner+'</span></div></div></div>';
+      return '<div class="task-card'+(isDone?' is-done':'')+(isOverdue?' overdue':'')+'" data-id="'+t.id+'">'
+        +'<div class="swipe-bg swipe-done-bg"><span class="swipe-icon">&#10003; Done</span></div>'
+        +'<div class="swipe-bg swipe-del-bg"><span class="swipe-icon-del">&#215; Delete</span></div>'
+        +'<div class="tc-stripe" style="background:'+priColor+'"></div><button class="tc-del" aria-label="Delete task" title="Delete task" onclick="deleteCard(event,\''+t.id+'\')">&#215;</button><div class="task-card-row"><div class="tc-body" onclick="showTaskDetail(\''+t.id+'\')"><div class="tc-title'+(isDone?' done':'')+'">'+cardTitle+'</div><div class="tc-meta">'+meta+'</div>'+stepRow+'</div><div class="tc-check'+(isDone?' checked':'')+'" role="button" aria-label="'+(isDone?'Mark task not done':'Mark task done')+'" aria-pressed="'+(isDone?'true':'false')+'" style="'+ringStyle+'" onclick="toggleDone(\''+t.id+'\',event)"><span class="tc-check-inner">'+ringInner+'</span></div></div></div>';
     }
 
     const renderFn=taskView==='rows'?rowHTML:cardHTML;
@@ -1359,12 +1362,20 @@ function showTaskDetail(id){
   const chipsEl=document.getElementById('dp-block-chips');
   if(blocksCard&&chipsEl){
     let chips='';
+    // Chips link through to the related task — seeing that something is
+    // blocked is only half useful if you can't jump to the blocker
+    const chip=function(label,name,bg,fg,linkId){
+      const attrs=linkId
+        ?' class="dp-chip dp-chip-link" onclick="showTaskDetail(\''+linkId+'\')" role="button" tabindex="0" title="Open '+esc(name)+'"'
+        :' class="dp-chip"';
+      return '<span'+attrs+' style="background:var(--'+bg+');color:var(--'+fg+')">'+label+': '+esc(name)+'</span>';
+    };
     if(t.blocking){
       const blocksTask=tasks.find(function(x){return x.id===t.blocking;});
-      chips+='<span class="dp-chip" style="background:var(--q1-bg);color:var(--q1-c)">Blocks: '+esc(blocksTask?blocksTask.name:'(deleted)')+'</span>';
+      chips+=chip('Blocks',blocksTask?blocksTask.name:'(deleted)','q1-bg','q1-c',blocksTask?blocksTask.id:null);
     }
     getBlockedByTasks(t.id).forEach(function(x){
-      chips+='<span class="dp-chip" style="background:var(--q2-bg);color:var(--q2-c)">Blocked by: '+esc(x.name)+'</span>';
+      chips+=chip('Blocked by',x.name,'q2-bg','q2-c',x.id);
     });
     chipsEl.innerHTML=chips;
     blocksCard.style.display=chips?'block':'none';
@@ -1855,6 +1866,45 @@ function saveCompletedAt(dateStr){
   showToast('Completion date updated');
 }
 function deleteFromDetail(){const id=detailTaskId;closeDetail();deleteTask(id);}
+
+// Clone a task as a fresh to-do. Mirrors the repeat-clone in toggleDone: new
+// ids throughout, statuses reset, and history/completion cleared — but dates
+// are kept as-is since a duplicate isn't the next occurrence of anything.
+function duplicateTask(id){
+  const t=tasks.find(x=>x.id===id);if(!t)return;
+  const copy={...t,
+    id:crypto.randomUUID(),
+    name:t.name+' (copy)',
+    status:'todo',
+    manualProgress:0,
+    pinned:false,
+    createdAt:Date.now(),
+    updatedAt:Date.now(),
+    completedAt:null,
+    history:[],
+    // A duplicate must not inherit the blocking link, or two tasks would claim
+    // to block the same thing
+    blocking:'',
+    steps:(t.steps||[]).map(s=>({...s,
+      id:crypto.randomUUID(),
+      status:'not-started',
+      completedAt:null,
+      autoCompleted:false
+    }))
+  };
+  tasks.push(copy);
+  saveTasksLocal();
+  fbSave(copy);
+  render();
+  showToast('Task duplicated');
+  return copy.id;
+}
+function duplicateFromDetail(){
+  const id=detailTaskId;
+  closeDetail();
+  const nid=duplicateTask(id);
+  if(nid)setTimeout(()=>showTaskDetail(nid),260);
+}
 function onSortChange(sel){
   setSortMode(sel.value);
   const btn=document.getElementById('btn-sort');
@@ -2077,9 +2127,10 @@ function updateThemeColor(){
 function setDarkMode(isDark){
   document.body.classList.toggle('dark-mode',isDark);
   localStorage.setItem('donezo_dark',isDark);
-  const moon=document.getElementById('icon-dark'),sun=document.getElementById('icon-light');
-  if(moon)moon.style.display=isDark?'none':'block';
-  if(sun)sun.style.display=isDark?'block':'none';
+  // Icon shows the theme you are currently IN (moon = dark, sun = light),
+  // matching the SpendWise toggle rather than the old "what you'd switch to"
+  const ic=document.getElementById('theme-icon');
+  if(ic)ic.textContent=isDark?'🌙':'☀️';
   const swD=document.getElementById('sw-dark');
   if(swD)swD.checked=isDark;
   updateThemeColor();
@@ -2157,6 +2208,14 @@ function attachSwipe(el,id){
   el._swipe=true;
   let startX=0,startY=0,dx=0,dragging=false;
   const THRESHOLD=72;
+  // A swipe is followed by a synthetic click, which would otherwise open the
+  // detail sheet (cards) or fire a delegated handler (rows) right after the
+  // gesture. Swallow that one click in the capture phase.
+  el.addEventListener('click',function(e){
+    if(!el._suppressClick)return;
+    el._suppressClick=false;
+    e.stopPropagation();e.preventDefault();
+  },true);
   el.addEventListener('touchstart',e=>{
     startX=e.touches[0].clientX;startY=e.touches[0].clientY;dx=0;dragging=false;
   },{passive:true});
@@ -2175,6 +2234,10 @@ function attachSwipe(el,id){
   },{passive:true});
   el.addEventListener('touchend',()=>{
     if(!dragging){el.style.transform='';return}
+    // Any real drag cancels the click that the browser fires next; clear the
+    // flag shortly after in case no click arrives (so a later tap still works)
+    el._suppressClick=Math.abs(dx)>8;
+    setTimeout(()=>{el._suppressClick=false;},400);
     el.style.transition='transform 0.22s ease';
     const doneBg=el.querySelector('.swipe-done-bg');
     const delBg=el.querySelector('.swipe-del-bg');
@@ -2194,7 +2257,7 @@ function attachSwipe(el,id){
 }
 
 function attachAllSwipes(){
-  document.querySelectorAll('.task-row[data-id]').forEach(el=>attachSwipe(el,el.dataset.id));
+  document.querySelectorAll('.task-row[data-id],.task-card[data-id]').forEach(el=>attachSwipe(el,el.dataset.id));
   // Event delegation for row buttons (avoids inline handler quoting issues)
   const list=document.getElementById('task-list');
   if(list&&!list._delegated){
@@ -2538,16 +2601,26 @@ function fireNotif(title, body, tag, taskId){
 let _lastDueNotifDate='';
 function checkDueNotifications(){
   if(!('Notification' in window)||Notification.permission!=='granted') return;
-  // Fire at 10:30, 13:00, 17:00 plus the user's saved daily reminder time
+  // Fire at 10:30, 13:00, 17:00 plus the user's saved daily reminder time.
+  //
+  // This used to require the clock to read a slot time EXACTLY (to the minute).
+  // Since the loop only ticks once a minute and the page is usually closed, it
+  // almost never matched — which is why notifications effectively never fired.
+  // Instead we now fire for the most recent slot that has already passed today,
+  // deduped per-slot-per-day, so opening the app late still catches you up.
   const now=new Date();
-  const hhmm=now.getHours().toString().padStart(2,'0')+':'+now.getMinutes().toString().padStart(2,'0');
   const savedTime=localStorage.getItem('donezo_notif_time')||'';
   const slots=['10:30','13:00','17:00'];
-  if(savedTime&&!slots.includes(savedTime)) slots.push(savedTime);
-  const todaySlotKey='donezo_notif_fired_'+toLocalISO(now)+'_'+hhmm;
-  if(!slots.includes(hhmm)) return;
-  if(localStorage.getItem(todaySlotKey)) return;
-  localStorage.setItem(todaySlotKey,'1');
+  if(savedTime&&/^\d{2}:\d{2}$/.test(savedTime)&&!slots.includes(savedTime)) slots.push(savedTime);
+  const toMins=function(s){const p=s.split(':');return parseInt(p[0],10)*60+parseInt(p[1],10);};
+  const nowMins=now.getHours()*60+now.getMinutes();
+  const passed=slots.filter(function(s){return toMins(s)<=nowMins;});
+  if(!passed.length) return;
+  const dayPrefix='donezo_notif_fired_'+toLocalISO(now)+'_';
+  if(!passed.some(function(s){return !localStorage.getItem(dayPrefix+s);})) return;
+  // Mark every passed slot spent, not just the one we fire for, so a long
+  // absence produces a single catch-up rather than a queue of stale reminders
+  passed.forEach(function(s){localStorage.setItem(dayPrefix+s,'1');});
   // Prune old slot keys (keep only today's) to prevent localStorage bloat
   (function(){
     const prefix='donezo_notif_fired_';
@@ -2664,6 +2737,52 @@ function scheduleNotifLoop(){
     checkDueNotifications(); // only fires at 10:30, 13:00, 17:00
     sendTasksToSW();         // keep SW in sync for background checks
   },60000); // every minute
+}
+
+// Diagnostic for "I get no notifications on my phone". Reports every gate a
+// notification has to pass, then fires a live test one so delivery itself is
+// verified rather than assumed.
+function showNotifDiagnostics(){
+  const L=[];
+  const yn=function(b){return b?'yes':'NO';};
+  L.push('Notification API: '+yn('Notification' in window));
+  L.push('Permission: '+(('Notification' in window)?Notification.permission:'n/a'));
+  const standalone=(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+  L.push('Installed PWA: '+yn(standalone));
+  L.push('Service worker: '+yn('serviceWorker' in navigator));
+  L.push('SW controlling page: '+yn(!!(navigator.serviceWorker&&navigator.serviceWorker.controller)));
+  L.push('Periodic sync API: '+yn('serviceWorker' in navigator&&'periodicSync' in ServiceWorkerRegistration.prototype));
+
+  const today=toLocalISO(new Date());
+  const prefix='donezo_notif_fired_'+today+'_';
+  const fired=Object.keys(localStorage).filter(function(k){return k.indexOf(prefix)===0;})
+    .map(function(k){return k.slice(prefix.length);});
+  L.push('Slots already fired today: '+(fired.length?fired.join(', '):'none'));
+  L.push('Reminder time: '+(localStorage.getItem('donezo_notif_time')||'not set'));
+
+  const finish=function(){
+    alert('Notification diagnostics\n\n'+L.join('\n'));
+    // Live delivery test — if this never appears, the gates above are fine and
+    // the block is at the OS level (Android per-app notification settings,
+    // battery optimisation, or Do Not Disturb)
+    if(('Notification' in window)&&Notification.permission==='granted'){
+      fireNotif('Tracker test notification','If you can see this, delivery works.','tracker-test',null);
+    }
+  };
+
+  if('serviceWorker' in navigator&&'periodicSync' in ServiceWorkerRegistration.prototype){
+    navigator.serviceWorker.ready.then(function(reg){
+      return reg.periodicSync.getTags();
+    }).then(function(tags){
+      L.push('Periodic sync registered: '+yn(tags.indexOf('tracker-notif-check')>=0));
+      finish();
+    }).catch(function(e){
+      L.push('Periodic sync registered: error — '+e.message);
+      finish();
+    });
+  } else {
+    finish();
+  }
 }
 
 function registerPeriodicSync(){
@@ -2976,7 +3095,13 @@ document.addEventListener('visibilitychange',function(){
     // when the tab is active, but after a long background or cache clear,
     // the WebSocket may have dropped and reconnected without triggering render
     forceSync();
-    if(Notification.permission==='granted') scheduleNotifLoop();
+    if(Notification.permission==='granted'){
+      scheduleNotifLoop();
+      // scheduleNotifLoop's first tick is 60s out; check straight away so
+      // opening the app delivers any slot missed while it was closed
+      checkDueNotifications();
+      sendTasksToSW(); // refresh the SW snapshot for background checks
+    }
   } else {
     // Page going to background (often the last event before it's killed) —
     // persist the freshest snapshot for the SW's background checks

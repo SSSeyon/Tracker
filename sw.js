@@ -1,4 +1,4 @@
-const CACHE = 'tracker-v22';
+const CACHE = 'tracker-v23';
 const NOTIF_CACHE = 'tracker-notif-slots'; // separate, version-independent cache for dedup keys
 const OFFLINE_URL = './index.html';
 
@@ -40,17 +40,22 @@ async function runNotifCheck(tasks, reminderTime){
 
   const cache=await caches.open(NOTIF_CACHE);
 
-  for(const slot of namedSlots){
-    // Window: fire if we are between slot time and slot+59 mins
-    const diff=nowMins-slot.mins;
-    if(diff<0||diff>=60) continue; // outside window
+  // Latest passed slot first. The old code used a strict 60-minute window,
+  // which silently dropped the notification whenever PBS was throttled past
+  // it. Matching any already-passed slot means a late wake-up still delivers.
+  const passed=namedSlots.filter(s=>nowMins>=s.mins).sort((a,b)=>b.mins-a.mins);
 
+  for(const slot of passed){
     const deupKey='notif_'+todayStr+'_'+slot.name;
     const alreadyFired=await cache.match('./'+deupKey);
-    if(alreadyFired) continue;
+    if(alreadyFired) break; // latest slot already delivered — nothing owed
 
-    // Mark as fired immediately to prevent double-fire from rapid SYNC_CHECK calls
-    await cache.put('./'+deupKey, new Response('1'));
+    // Mark every passed slot spent (not just this one) so a long gap yields a
+    // single catch-up rather than a backlog. Done before showing the
+    // notification to prevent a double-fire from rapid SYNC_CHECK calls.
+    for(const p of passed){
+      await cache.put('./notif_'+todayStr+'_'+p.name, new Response('1'));
+    }
 
     try{
       const active=tasks.filter(function(t){return t.status!=='done';});
@@ -76,9 +81,11 @@ async function runNotifCheck(tasks, reminderTime){
         await broadcastToClients({type:'NOTIF_FIRED', title:dueToday.length+' task'+(dueToday.length>1?'s':'')+' due today', body:names, taskId:dueToday.length===1?dueToday[0].id:null});
       }
     }catch(err){
-      // showNotification failed — release the dedup key so a later check
-      // in the same window can retry instead of burning the slot for the day
-      await cache.delete('./'+deupKey);
+      // showNotification failed — release every key we just claimed so a later
+      // check can retry instead of burning the slots for the rest of the day
+      for(const p of passed){
+        await cache.delete('./notif_'+todayStr+'_'+p.name);
+      }
       throw err;
     }
 

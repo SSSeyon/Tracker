@@ -12,7 +12,7 @@
   --q1:var(--q1-c);--q2:var(--q2-c);--q3:var(--q3-c);--q4:var(--q4-c);
   --radius:16px;--radius-lg:20px;
   --grad:#378add;
-  --overdue-bg:#f5d6d7;--overdue-label:#cf4b4a;--overdue-val:#e24b4a;--overdue-card-bg:#FAEFEA;
+  --overdue-bg:#f5d6d7;--overdue-label:#cf4b4a;--overdue-val:#e24b4a;--overdue-card-bg:#f5d6d7;
   --due-val:#378add;--done-val:#1d9e75;
   --delete-bg:#fdecec;--delete-border:#f5cccc;--delete-text:#e24b4a;
   --handle-bg:#d3d8e0;--nav-inactive:#8a919e;
@@ -28,7 +28,7 @@ body.dark-mode{
   --grad:#4d9be3;--purple:#4d9be3;--green:#2cba8e;--red:#e24b4a;
   --p-med:#d99a3d;
   --q1-bg:#3a1f22;--q1-c:#f0908d;--q2-bg:#16283a;--q2-c:#7fb0ef;--q3-bg:#3a2c16;--q3-c:#e0a94d;--q4-bg:#23282f;--q4-c:#9aa7b8;
-  --overdue-bg:#3a1416;--overdue-label:#e08b7f;--overdue-val:#f47a6a;--overdue-card-bg:#2b201a;
+  --overdue-bg:#3a1416;--overdue-label:#e08b7f;--overdue-val:#f47a6a;--overdue-card-bg:#3a1416;
   --due-val:#4d9be3;--done-val:#2cba8e;
   --delete-bg:#3a1f22;--delete-border:#4a2a2c;--delete-text:#f0908d;
   --handle-bg:#3a4048;--nav-inactive:#6b7482;
@@ -71,6 +71,7 @@ body.dark-mode .nav-item.active{background:#2a251d}
 .search-box{background:var(--bg-card);border-radius:12px;padding:0 13px;height:44px;width:190px;display:flex;align-items:center;gap:8px;box-shadow:var(--card-shadow-soft)}
 .search-box svg{flex-shrink:0}
 .search-box input{border:none;background:transparent;outline:none;font-family:inherit;font-size:13px;font-weight:600;width:100%;color:var(--text-main)}
+.theme-btn-icon{font-size:19px;line-height:1;display:block}
 .hdr-btn{position:relative;width:44px;height:44px;border-radius:14px;background:var(--bg-card);border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:var(--card-shadow-soft);flex-shrink:0;color:var(--text-main)}
 .hdr-add{background:var(--grad);box-shadow:0 6px 14px -4px rgba(55,138,221,.5)}
 .notif-badge{position:absolute;top:-3px;right:-3px;background:#e24b4a;color:#fff;font-size:9.5px;font-weight:800;width:16px;height:16px;border-radius:50%;display:none;align-items:center;justify-content:center}
@@ -157,6 +158,25 @@ body.dark-mode .nav-item.active{background:#2a251d}
 .swipe-bg{position:absolute;top:0;bottom:0;width:100%;display:flex;align-items:center;pointer-events:none;opacity:0;transition:opacity 0.1s;border-radius:10px}
 .swipe-done-bg{background:#dcfce7;justify-content:flex-start;padding-left:16px;left:0}
 .swipe-del-bg{background:#fee2e2;justify-content:flex-end;padding-right:16px;right:0}
+/* Touch-target expansion. Transparent ::before overlays enlarge the tappable
+   area without changing layout or visual size. Each is capped at the point
+   where it would start stealing taps from a neighbouring control, so some sit
+   below the 44px guideline — the dense row layout has no room for more. On
+   mobile the large-target path for done/delete is the swipe gesture, not these.
+   Deliberately excluded: .tc-del (opacity:0 until :hover, so an expanded hit
+   area would be an invisible delete trap on touch) and .dchk-box (its whole
+   parent row is already the click target). */
+@media (pointer:coarse){
+  .tr-check::before,.cal-nav-btn::before,.step-btn::before{
+    content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+  .tr-check,.cal-nav-btn,.step-btn{position:relative}
+  /* 34px: 8px overhang each side, fits inside the row's 10px flex gap */
+  .tr-check::before{width:34px;height:34px}
+  /* 44px: .calendar-nav is space-between, nothing adjacent to collide with */
+  .cal-nav-btn::before{width:44px;height:44px}
+  /* 30px: .goal-steppers gap is 4px, so 4px overhang each side is the ceiling */
+  .step-btn::before{width:30px;height:30px}
+}
 .swipe-icon{font-size:14px;font-weight:800;color:#166534}
 .swipe-icon-del{font-size:14px;font-weight:800;color:#991b1b}
 .task-row.is-done{opacity:0.5}
@@ -382,6 +402,8 @@ body.dark-mode .quad-btn.active{color:#1b1712}
 .dhist-row .rt{color:var(--text-muted)}
 .dp-chips{display:flex;gap:6px;flex-wrap:wrap}
 .dp-chip{font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:20px}
+.dp-chip-link{cursor:pointer;text-decoration:underline;text-underline-offset:2px;text-decoration-thickness:1px}
+.dp-chip-link:hover{filter:brightness(0.94)}
 .detail-inline-date{border:none;background:transparent;color:var(--text-muted);font-size:12px;font-weight:600;font-family:inherit;padding:0;cursor:pointer;width:120px;text-align:right}
 
 /* ── Day view popup — design: 420px, 22px radius ── */
@@ -472,6 +494,7 @@ body.dark-mode #offline-banner{background:#1c1500;border-color:#92400e;color:#fc
   .quick-actions{gap:7px}
   .hdr-btn{width:30px;height:30px;border-radius:10px}
   .hdr-btn svg{width:15px;height:15px}
+  .theme-btn-icon{font-size:14px}
   /* Search collapses to an icon button; expands to a full-width bar when focused */
   .search-box{width:30px;height:30px;padding:0;justify-content:center;border-radius:10px;cursor:text;box-shadow:var(--card-shadow-soft)}
   .search-box input{width:0;min-width:0;padding:0}
