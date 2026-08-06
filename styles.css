@@ -485,6 +485,13 @@ body.dark-mode #offline-banner{background:#1c1500;border-color:#92400e;color:#fc
   .stats-mid .pcard{min-width:0}
 }
 @media(max-width:700px){
+  /* Two cards per row on phones — a single column wasted the horizontal space
+     and meant only ~5 tasks fit on screen. Row view keeps its own full-width
+     layout via .task-row{grid-column:1/-1}. */
+  #task-list{grid-template-columns:1fr 1fr;gap:10px}
+}
+/* Below ~360px two columns leave too little room for a readable title */
+@media(max-width:359px){
   #task-list{grid-template-columns:1fr}
 }
 @media(max-width:600px){
@@ -520,12 +527,18 @@ body.dark-mode #offline-banner{background:#1c1500;border-color:#92400e;color:#fc
   .tool-select{flex:1}
   .tc-stripe{height:4px}
   .task-card{border-radius:16px}
-  .task-card-row{padding:12px 13px 11px;gap:8px}
-  .tc-title{font-size:14px;letter-spacing:-.1px}
-  .tc-meta{gap:5px;margin-top:7px}
-  .matrix-badge,.tc-due-pill{font-size:9.5px;padding:3px 8px}
-  .tc-check{width:34px;min-width:34px;height:34px}
-  .tc-check-inner{width:26px;height:26px;font-size:9px}
+  /* Tuned for the half-width column: the title only gets ~100px, so the
+     padding, ring and type all come down a notch to keep it readable */
+  .task-card-row{padding:11px 11px 10px;gap:7px}
+  /* Clamped to 3 lines: in a half-width column a long title would otherwise
+     wrap to 5+ lines and make its whole grid row that tall, cancelling out the
+     benefit of two columns. The full title is always in the detail sheet. */
+  .tc-title{font-size:13.5px;letter-spacing:-.1px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .tc-meta{gap:4px;margin-top:6px}
+  .matrix-badge,.tc-due-pill{font-size:9px;padding:3px 7px}
+  .tc-check{width:30px;min-width:30px;height:30px}
+  .tc-check-inner{width:23px;height:23px;font-size:8.5px}
+  .tc-steprow{margin-top:9px;font-size:10px}
   .prog-top-row{gap:10px}
   .streak-card,.daily-goal-card{border-radius:16px;padding:14px}
   .streak-num{font-size:24px}
