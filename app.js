@@ -1161,8 +1161,6 @@ function render(){
       const steps=t.steps||[];
       const doneS=steps.filter(s=>s.status==='completed').length;
       const prog=t.status==='done'?100:steps.length?(doneS/steps.length)*100:(t.manualProgress||0);
-      const mVal=t.matrix||'4';
-      const mLabel=mVal==='1'?'Do First':mVal==='2'?'Schedule':mVal==='3'?'Delegate':'Eliminate';
       const isDone=t.status==='done';
       const effDue=effectiveDueDate(t);
       const isOverdue=!isDone&&effDue&&effDue<now;
@@ -1172,15 +1170,15 @@ function render(){
         const mo2=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
         const[,mm2,dd2]=t.dueDate.split('-');
         const diff2=Math.ceil((parseLocalDate(t.dueDate)-new Date())/86400000);
-        const dtxt=diff2<0?(Math.abs(diff2)+'d late'):diff2===0?'Today':parseInt(dd2)+' '+mo2[parseInt(mm2)-1];
+        const dtxt=diff2<0?(Math.abs(diff2)+'d'):diff2===0?'Today':parseInt(dd2)+' '+mo2[parseInt(mm2)-1];
         const dcol=diff2<0?'#e24b4a':diff2===0?'#3b6ef2':'#8a93a3';
         const dbg=diff2<0?'rgba(226,75,74,0.13)':diff2===0?'rgba(59,110,242,0.13)':'rgba(138,147,163,0.15)';
         duePill='<span class="tc-due-pill" style="color:'+dcol+';background:'+dbg+'">'+dtxt+'</span>';
       }
       const catName=t.category==='work'?'Work':t.category==='personal'?'Personal':esc((t.category||'').charAt(0).toUpperCase()+(t.category||'').slice(1));
-      const meta=''
-        +(uiSettings.showMatrix?'<span class="matrix-badge q'+mVal+'">'+mLabel+'</span>':'')
-        +duePill;
+      // Matrix quadrant is intentionally not shown on cards — it stays in the
+      // detail sheet and the matrix view. Cards keep only the due pill.
+      const meta=duePill;
       const stepRow=(uiSettings.showSteps&&steps.length)
         ?'<div class="tc-steprow"><svg width="13" height="13" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" fill="none"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"></path></svg>'+doneS+'/'+steps.length+' steps · '+catName+'</div>':'';
       const cardTitle=esc(t.name);
@@ -1192,7 +1190,7 @@ function render(){
       return '<div class="task-card'+(isDone?' is-done':'')+(isOverdue?' overdue':'')+'" data-id="'+t.id+'">'
         +'<div class="swipe-bg swipe-done-bg"><span class="swipe-icon">&#10003; Done</span></div>'
         +'<div class="swipe-bg swipe-del-bg"><span class="swipe-icon-del">&#215; Delete</span></div>'
-        +'<div class="tc-stripe" style="background:'+priColor+'"></div><button class="tc-del" aria-label="Delete task" title="Delete task" onclick="deleteCard(event,\''+t.id+'\')">&#215;</button><div class="task-card-row"><div class="tc-body" onclick="showTaskDetail(\''+t.id+'\')"><div class="tc-title'+(isDone?' done':'')+'">'+cardTitle+'</div><div class="tc-meta">'+meta+'</div>'+stepRow+'</div><div class="tc-check'+(isDone?' checked':'')+'" role="button" aria-label="'+(isDone?'Mark task not done':'Mark task done')+'" aria-pressed="'+(isDone?'true':'false')+'" style="'+ringStyle+'" onclick="toggleDone(\''+t.id+'\',event)"><span class="tc-check-inner">'+ringInner+'</span></div></div></div>';
+        +'<div class="tc-stripe" style="background:'+priColor+'"></div><div class="task-card-row"><div class="tc-body" onclick="showTaskDetail(\''+t.id+'\')"><div class="tc-title'+(isDone?' done':'')+'">'+cardTitle+'</div><div class="tc-meta">'+meta+'</div>'+stepRow+'</div><div class="tc-check'+(isDone?' checked':'')+'" role="button" aria-label="'+(isDone?'Mark task not done':'Mark task done')+'" aria-pressed="'+(isDone?'true':'false')+'" style="'+ringStyle+'" onclick="toggleDone(\''+t.id+'\',event)"><span class="tc-check-inner">'+ringInner+'</span></div></div></div>';
     }
 
     const renderFn=taskView==='rows'?rowHTML:cardHTML;
@@ -2080,12 +2078,6 @@ function toggleDone(id,event){
   render();
 }
 
-// In-card delete — archives the task (reversible via the undo toast), stops the
-// click from bubbling to the card body (which would open the detail sheet).
-function deleteCard(e,id){
-  if(e){e.stopPropagation();e.preventDefault();}
-  deleteTask(id);
-}
 function deleteTask(id){
   haptic('delete');
   const t=tasks.find(x=>x.id===id);if(!t)return;
@@ -2576,27 +2568,63 @@ function saveNotifTime(val){
   scheduleNotifLoop();
 }
 
+// Resolve a usable ServiceWorkerRegistration for showNotification().
+//
+// getRegistration() first, NOT navigator.serviceWorker.ready: `.ready` never
+// settles when registration failed or when no SW controls this scope yet — it
+// hangs forever rather than rejecting, so a `.catch()` fallback after it is
+// dead code. That hang is invisible on desktop (the Notification constructor
+// fallback covers it) but fatal on Android, where there is no fallback.
+// `.ready` is still raced in as a secondary source, behind a timeout.
+function _getNotifRegistration(){
+  if(!('serviceWorker' in navigator)) return Promise.resolve(null);
+  return navigator.serviceWorker.getRegistration()
+    .then(function(reg){
+      if(reg&&reg.showNotification) return reg;
+      return Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise(function(res){setTimeout(function(){res(null);},3000);})
+      ]);
+    })
+    .catch(function(e){ console.warn('[notif] no service worker registration:',e); return null; });
+}
+
+// Returns a promise resolving true only if the notification was actually shown.
+//
+// IMPORTANT — why the service worker is the primary path and not `new Notification()`:
+// Chrome on Android does NOT implement the Notification constructor. Calling it
+// there throws "Failed to construct 'Notification': Illegal constructor. Use
+// ServiceWorkerRegistration.showNotification() instead." Desktop DOES implement
+// it — which is exactly why this worked on a laptop and never on a phone.
+// Do not "simplify" this back to the constructor.
 function fireNotif(title, body, tag, taskId){
   logNotif(title, body, taskId);
-  if(!('Notification' in window)||Notification.permission!=='granted') return;
+  if(!('Notification' in window)||Notification.permission!=='granted') return Promise.resolve(false);
   const uniqueTag=(tag||'tracker')+'-'+Date.now();
-  // Always try SW first — required on Android Chrome
-  if('serviceWorker' in navigator){
-    navigator.serviceWorker.ready.then(function(reg){
-      reg.showNotification(title,{
-        body:body,
-        tag:uniqueTag,
-        vibrate:[100,50,100],
-        requireInteraction:false
-      });
-    }).catch(function(){
-      // SW not available, fall back to direct API
-      try{new Notification(title,{body:body,tag:uniqueTag});}catch(e){}
-    });
-  } else {
-    try{new Notification(title,{body:body,tag:uniqueTag});}catch(e){}
-  }
+  // Relative paths — the SW scope is the app directory, and Android (unlike
+  // desktop) will reject a notification whose icon URL does not resolve.
+  const opts={
+    body:body,
+    tag:uniqueTag,
+    icon:'./icon-192.png',
+    badge:'./icon-192.png',
+    vibrate:[100,50,100],
+    requireInteraction:false
+  };
+  return _getNotifRegistration().then(function(reg){
+    if(reg&&reg.showNotification) return reg.showNotification(title,opts).then(function(){return true;});
+    // Desktop-only last resort; throws "Illegal constructor" on Android.
+    new Notification(title,opts);
+    return true;
+  }).catch(function(e){
+    // Never swallow this — a silent throw here is precisely how the mobile
+    // breakage stayed invisible. The caller un-marks its dedup key on false.
+    console.warn('[notif] failed to show notification',title,e);
+    _lastNotifError=(e&&e.message)||String(e);
+    return false;
+  });
 }
+let _lastNotifError='';
 
 let _lastDueNotifDate='';
 function checkDueNotifications(){
@@ -2637,26 +2665,43 @@ function checkDueNotifications(){
   const overdue=active.filter(function(t){if(!t.dueDate)return false;const d=parseLocalDate(t.dueDate);return d&&d<today;});
   const dueToday=active.filter(function(t){if(!t.dueDate)return false;const d=parseLocalDate(t.dueDate);return d&&d.getTime()===today.getTime();});
 
+  // Slots above are marked spent BEFORE firing, so a rapid second call can't
+  // double-notify. But if the show actually fails (the Android case), release
+  // them again — otherwise a single silent failure burns the whole day and the
+  // phone stays quiet forever.
+  const releaseSlots=function(){
+    passed.forEach(function(s){localStorage.removeItem(dayPrefix+s);});
+  };
+
+  const jobs=[];
   if(overdue.length>0){
     const names=overdue.slice(0,3).map(function(t){return t.name;}).join(', ')+(overdue.length>3?'...':'');
-    fireNotif(
+    jobs.push(fireNotif(
       overdue.length+' overdue task'+(overdue.length>1?'s':''),
       names,
       'tracker-overdue',
       overdue.length===1?overdue[0].id:null
-    );
+    ));
   }
 
   if(dueToday.length>0){
-    setTimeout(function(){
-      const names=dueToday.slice(0,3).map(function(t){return t.name;}).join(', ')+(dueToday.length>3?'...':'');
-      fireNotif(
-        dueToday.length+' task'+(dueToday.length>1?'s':'')+' due today',
-        names,
-        'tracker-today',
-        dueToday.length===1?dueToday[0].id:null
-      );
-    }, overdue.length>0?1500:0);
+    jobs.push(new Promise(function(res){
+      setTimeout(function(){
+        const names=dueToday.slice(0,3).map(function(t){return t.name;}).join(', ')+(dueToday.length>3?'...':'');
+        res(fireNotif(
+          dueToday.length+' task'+(dueToday.length>1?'s':'')+' due today',
+          names,
+          'tracker-today',
+          dueToday.length===1?dueToday[0].id:null
+        ));
+      }, overdue.length>0?1500:0);
+    }));
+  }
+
+  if(jobs.length){
+    Promise.all(jobs).then(function(results){
+      if(results.every(function(ok){return ok===false;})) releaseSlots();
+    });
   }
 }
 
@@ -2761,19 +2806,37 @@ function showNotifDiagnostics(){
   L.push('Reminder time: '+(localStorage.getItem('donezo_notif_time')||'not set'));
 
   const finish=function(){
-    alert('Notification diagnostics\n\n'+L.join('\n'));
-    // Live delivery test — if this never appears, the gates above are fine and
-    // the block is at the OS level (Android per-app notification settings,
-    // battery optimisation, or Do Not Disturb)
-    if(('Notification' in window)&&Notification.permission==='granted'){
-      fireNotif('Tracker test notification','If you can see this, delivery works.','tracker-test',null);
+    // Fire the live delivery test BEFORE the alert and report its real result.
+    // A test that reports "sent" while showNotification silently rejected is
+    // worse than no test at all — that false reassurance is what hid the
+    // Android breakage. If this says "shown: yes" but nothing appears on the
+    // phone, the block is at the OS level (Android per-app notification
+    // settings, battery optimisation, or Do Not Disturb).
+    if(!('Notification' in window)||Notification.permission!=='granted'){
+      alert('Notification diagnostics\n\n'+L.join('\n'));
+      return;
     }
+    _lastNotifError='';
+    fireNotif('Tracker test notification','If you can see this, delivery works.','tracker-test',null)
+      .then(function(ok){
+        L.push('Test notification shown: '+yn(ok));
+        if(!ok) L.push('Error: '+(_lastNotifError||'unknown'));
+        alert('Notification diagnostics\n\n'+L.join('\n'));
+      });
+  };
+
+  // Timeout-guarded: navigator.serviceWorker.ready can hang forever instead of
+  // rejecting, which would mean this diagnostic never shows anything at all.
+  const withTimeout=function(p,ms){
+    return Promise.race([p,new Promise(function(_,rej){
+      setTimeout(function(){rej(new Error('timed out after '+ms+'ms'));},ms);
+    })]);
   };
 
   if('serviceWorker' in navigator&&'periodicSync' in ServiceWorkerRegistration.prototype){
-    navigator.serviceWorker.ready.then(function(reg){
+    withTimeout(navigator.serviceWorker.ready.then(function(reg){
       return reg.periodicSync.getTags();
-    }).then(function(tags){
+    }),4000).then(function(tags){
       L.push('Periodic sync registered: '+yn(tags.indexOf('tracker-notif-check')>=0));
       finish();
     }).catch(function(e){
@@ -2781,6 +2844,7 @@ function showNotifDiagnostics(){
       finish();
     });
   } else {
+    L.push('Periodic sync registered: n/a (unsupported)');
     finish();
   }
 }

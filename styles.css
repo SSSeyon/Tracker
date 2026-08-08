@@ -122,12 +122,6 @@ body.dark-mode .nav-item.active{background:#2a251d}
 .task-card{position:relative;background:var(--bg-card);border-radius:18px;margin:0;overflow:hidden;box-shadow:var(--card-shadow-strong);cursor:pointer;align-self:start}
 .task-card.overdue{background:var(--overdue-card-bg)}
 .tc-stripe{height:5px}
-/* In-card delete — muted corner badge, hover-reveal on desktop, always faintly visible on touch.
-   Tucked into the top-right corner above the progress ring; opaque bg + shadow so it reads as a floating badge. */
-.tc-del{position:absolute;top:6px;right:6px;width:20px;height:20px;border-radius:50%;border:none;background:var(--bg-card);color:var(--text-muted);font-size:14px;line-height:1;font-family:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;opacity:0;transition:opacity .15s,color .15s,background .15s;z-index:3;box-shadow:0 1px 4px -1px rgba(0,0,0,.25)}
-.task-card:hover .tc-del{opacity:1}
-.tc-del:hover{background:var(--q1-bg);color:var(--red)}
-@media(hover:none){.tc-del{opacity:.6}}
 .task-card-row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:15px 16px 14px}
 .tc-check{width:38px;min-width:38px;height:38px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .tc-check.checked{background:var(--done-val)}
@@ -141,8 +135,6 @@ body.dark-mode .nav-item.active{background:#2a251d}
 .tc-due-pill{font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:20px;white-space:nowrap}
 .tc-steprow{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:11px;font-weight:700;color:var(--text-muted)}
 .tc-steprow svg{flex-shrink:0}
-.matrix-badge{padding:3px 9px;border-radius:20px;font-size:10.5px;font-weight:800}
-.matrix-badge.q1{background:var(--q1-bg);color:var(--q1-c)}.matrix-badge.q2{background:var(--q2-bg);color:var(--q2-c)}.matrix-badge.q3{background:var(--q3-bg);color:var(--q3-c)}.matrix-badge.q4{background:var(--q4-bg);color:var(--q4-c)}
 .badge-priority{padding:2px 6px;border-radius:4px;color:#fff;text-transform:uppercase;font-size:8px}
 .badge-priority.high{background:var(--p-high)}.badge-priority.medium{background:var(--p-med)}.badge-priority.low{background:var(--p-low)}
 .section-divider{font-size:10px;font-weight:800;text-transform:uppercase;color:var(--text-muted);padding:8px 4px 0;display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none}
@@ -163,9 +155,8 @@ body.dark-mode .nav-item.active{background:#2a251d}
    where it would start stealing taps from a neighbouring control, so some sit
    below the 44px guideline — the dense row layout has no room for more. On
    mobile the large-target path for done/delete is the swipe gesture, not these.
-   Deliberately excluded: .tc-del (opacity:0 until :hover, so an expanded hit
-   area would be an invisible delete trap on touch) and .dchk-box (its whole
-   parent row is already the click target). */
+   Deliberately excluded: .dchk-box (its whole parent row is already the click
+   target). */
 @media (pointer:coarse){
   .tr-check::before,.cal-nav-btn::before,.step-btn::before{
     content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
@@ -535,7 +526,7 @@ body.dark-mode #offline-banner{background:#1c1500;border-color:#92400e;color:#fc
      benefit of two columns. The full title is always in the detail sheet. */
   .tc-title{font-size:13.5px;letter-spacing:-.1px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
   .tc-meta{gap:4px;margin-top:6px}
-  .matrix-badge,.tc-due-pill{font-size:9px;padding:3px 7px}
+  .tc-due-pill{font-size:9px;padding:3px 7px}
   .tc-check{width:30px;min-width:30px;height:30px}
   .tc-check-inner{width:23px;height:23px;font-size:8.5px}
   .tc-steprow{margin-top:9px;font-size:10px}
