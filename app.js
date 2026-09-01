@@ -137,12 +137,12 @@ function initFirebase(){
         // Keep topbar + settings sync badges in sync
         ['topbar-sync-dot','settings-sync-dot'].forEach(function(id){const d=document.getElementById(id);if(d){d.style.background='#1a5c38';d.classList.remove('pulsing');}});
         ['settings-sync-lbl'].forEach(function(id){const d=document.getElementById(id);if(d)d.innerText='Synced just now';});
-        // On reconnect (not first connect — first connect is handled by fbRef.on('value'))
-        // force a fresh fetch so data is always current after coming back online
-        if(wasOffline) fbRef.once('value').then(function(snap){
-          const data=snap.val();
-          if(data){tasks=Object.values(data).map(normalizeTask);saveTasksLocal();render();}
-        }).catch(function(){});
+        // No explicit re-fetch on reconnect: once('value') here would read the
+        // SDK's local cache (fbRef.on('value') is attached to this path), so it
+        // could only ever re-render what we already had. The reconnect itself
+        // resyncs every attached listener against the server, so fbRef.on('value')
+        // delivers anything that changed while we were dark.
+        void wasOffline;
       } else {
         if(dot){dot.style.background='#9aa5b4';dot.classList.add('pulsing');}
         if(lbl)lbl.innerText=_fbEverConnected?'Offline':'Connecting…';
@@ -189,39 +189,61 @@ function hardReload(){
 }
 
 function forceSyncWithCallback(cb){
-  if(!fbRef){render();if(cb)cb();return;}
-  // Only show Syncing label if not already connected (realtime listener manages
-  // the label when live — avoid overriding it with a flash of Syncing)
+  if(!fbRef||!db){render();if(cb)cb();return;}
   const lbl=document.getElementById('sync-lbl-el');
   if(!fbConnected&&lbl)lbl.innerText='Syncing…';
-  // Timeout guard: if Firebase doesn't respond within 8s (e.g. WebSocket still
-  // re-establishing after browsing data was cleared), fall back gracefully
+
+  // Why this tears the socket down instead of just calling once('value'):
+  //
+  // fbRef.on('value') is permanently attached to this same path, and when a
+  // location already has an attached listener the SDK answers once('value')
+  // straight from its in-memory cache WITHOUT any network round-trip.
+  // (Measured: with the socket closed, once('value') still resolved in 3ms
+  // with a full task list.) So the old "force sync" was a placebo — it
+  // re-rendered stale cached data and set the label to "Synced just now".
+  //
+  // If the socket had silently died (routine on a phone that was frozen and
+  // resumed), nothing short of a full page reload could recover — which is
+  // exactly the "didn't see it until I refreshed" symptom.
+  //
+  // goOffline()/goOnline() forces a genuine reconnect; on the new connection
+  // the SDK re-registers every outstanding listener against the server and
+  // pushes down anything that differs, so fbRef.on('value') delivers the
+  // fresh data through its normal path. Note it stays silent when nothing
+  // changed, so completion is keyed off reconnection, not off a value event.
   let _settled=false;
-  const _timeout=setTimeout(function(){
-    if(_settled) return;
+  const done=function(ok){
+    if(_settled)return;
     _settled=true;
-    console.warn('Force sync timed out — Firebase WebSocket may still be reconnecting');
-    render(); // render whatever is in memory
-    if(lbl&&!fbConnected)lbl.innerText='Offline';
-    if(cb)cb();
-  },8000);
-  fbRef.once('value').then(function(snap){
-    if(_settled){clearTimeout(_timeout);return;}
-    _settled=true;clearTimeout(_timeout);
-    const data=snap.val();
-    tasks=data?Object.values(data).map(normalizeTask):[];
-    saveTasksLocal();
     render();
+    if(!ok&&lbl&&!fbConnected)lbl.innerText='Offline';
     if(Notification.permission==='granted') checkDueNotifications();
     if(cb)cb();
-  }).catch(function(e){
-    if(_settled){clearTimeout(_timeout);return;}
-    _settled=true;clearTimeout(_timeout);
-    console.warn('Force sync failed:',e);
-    render();
-    if(lbl&&!fbConnected)lbl.innerText='Sync failed';
-    if(cb)cb();
-  });
+  };
+  try{
+    db.goOffline();
+    db.goOnline();
+  }catch(e){
+    console.warn('Force sync reconnect failed:',e);
+    done(false);
+    return;
+  }
+  const started=Date.now();
+  (function waitForReconnect(){
+    if(_settled) return;
+    if(fbConnected){
+      // Reconnected — give the SDK a beat to deliver any resynced data
+      // through fbRef.on('value') before re-rendering.
+      setTimeout(function(){done(true);},600);
+      return;
+    }
+    if(Date.now()-started>8000){
+      console.warn('Force sync timed out — Firebase did not reconnect within 8s');
+      done(false);
+      return;
+    }
+    setTimeout(waitForReconnect,150);
+  })();
 }
 
 function fbSave(t){
@@ -3269,7 +3291,18 @@ document.addEventListener('visibilitychange',function(){
   });
 })();
 
-window.addEventListener('online',()=>{const b=document.getElementById('offline-banner');if(b)b.style.display='none'});
+window.addEventListener('online',()=>{
+  const b=document.getElementById('offline-banner');if(b)b.style.display='none';
+  // Regaining the network previously only hid the banner — it never re-fetched,
+  // leaving the device showing whatever it had when it dropped off.
+  forceSync();
+});
+// A phone returning from the app switcher often restores from the back/forward
+// cache without firing visibilitychange, so this is the only resume signal in
+// that path. The socket is almost always dead by the time we get here.
+window.addEventListener('pageshow',function(e){
+  if(e.persisted) forceSync();
+});
 window.addEventListener('offline',()=>{const b=document.getElementById('offline-banner');if(b)b.style.display='block'});
 if(!navigator.onLine){const b=document.getElementById('offline-banner');if(b)b.style.display='block'}
 

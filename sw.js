@@ -1,4 +1,4 @@
-const CACHE = 'tracker-v26';
+const CACHE = 'tracker-v27';
 const NOTIF_CACHE = 'tracker-notif-slots'; // separate, version-independent cache for dedup keys
 const OFFLINE_URL = './index.html';
 
