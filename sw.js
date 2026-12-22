@@ -1,4 +1,4 @@
-const CACHE = 'tracker-v27';
+const CACHE = 'tracker-v28';
 const NOTIF_CACHE = 'tracker-notif-slots'; // separate, version-independent cache for dedup keys
 const OFFLINE_URL = './index.html';
 
@@ -169,7 +169,7 @@ self.addEventListener('message', function(e){
     e.waitUntil(
       caches.keys().then(function(keys){
         return Promise.all(
-          keys.filter(function(k){ return k !== 'tracker-notif-slots'; }).map(function(k){ return caches.delete(k); })
+          keys.filter(function(k){ return k.indexOf('tracker-') === 0 && k !== 'tracker-notif-slots'; }).map(function(k){ return caches.delete(k); })
         );
       })
     );
@@ -237,9 +237,10 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(
-    // Only delete old APP caches — preserve NOTIF_CACHE across upgrades
+    // Only delete old APP caches — preserve NOTIF_CACHE across upgrades.
+    // Other apps share this address (ssseyon.github.io) and its storage: only ever clear our own.
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE && k !== NOTIF_CACHE).map(k => caches.delete(k)))
+      Promise.all(keys.filter(k => k.startsWith('tracker-') && k !== CACHE && k !== NOTIF_CACHE).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
   );
 });
